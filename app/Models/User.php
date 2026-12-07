@@ -23,23 +23,30 @@ class User
         return $stmt->fetch() ?: null;
     }
 
-    public static function logar($email, $senha): bool
-    {
-        $stmt = Database::connect()->prepare(
-            'SELECT senha FROM users WHERE email = ? LIMIT 1'
-        );
+  
+public static function logar($email, $senha): array|false
+{
+    $stmt = Database::connect()->prepare(
+        'SELECT id, name, senha
+         FROM users
+         WHERE email = ?
+         LIMIT 1'
+    );
 
-        $stmt->execute([$email]);
+    $stmt->execute([$email]);
 
-        $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
+    $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$usuario) {
-            return false;
-        }
-
-        return password_verify($senha, $usuario['senha']);
+    if (!$usuario) {
+        return false;
     }
 
+    if (!password_verify($senha, $usuario['senha'])) {
+        return false;
+    }
+
+    return $usuario;
+}
     public static function emailExists(string $email): bool
     {
         $stmt = Database::connect()->prepare(

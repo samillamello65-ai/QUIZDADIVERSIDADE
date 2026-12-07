@@ -1,29 +1,30 @@
 <h1><?= e($title) ?></h1>
 
-<form method="post" action="<?= url('user/login') ?>" data-valida-te>
+<form method="post" action="<?= url('user/logar') ?>">
 
     <input type="hidden" name="csrf" value="<?= e($csrf) ?>">
 
-
     <label>E-mail
-        <input type="email" name="email"
-               value="<?= e($old['email'] ?? '') ?>">
+        <input type="email"
+               name="email"
+               value="<?= e($old['email'] ?? '') ?>"
+               required>
     </label>
 
     <?php if (isset($errors['email'])): ?>
         <p class="erro"><?= e($errors['email']) ?></p>
     <?php endif; ?>
- 
-    <label>senha
-        <input type="password" name="senha"
-               value="<?= e($old['senha'] ?? '') ?>">
+
+    <label>Senha
+        <input type="password"
+               name="senha"
+               required>
     </label>
 
     <?php if (isset($errors['senha'])): ?>
         <p class="erro"><?= e($errors['senha']) ?></p>
     <?php endif; ?>
-    <button type="submit">Salvar</button>
+
+    <button type="submit">Entrar</button>
 
 </form>
-
-

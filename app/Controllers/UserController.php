@@ -1353,87 +1353,70 @@ public function show(string $id = ''): void
     ]);  
 }  
 
-public function login(): void  
-{  
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $this->checkCsrf();
+public function logar(): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        exit('Método não permitido');
+    }
 
-        $email = trim($_POST['email'] ?? '');
-        $senha = $_POST['senha'] ?? '';
+    $this->checkCsrf();
 
-        $user = User::findByEmail($email);
+    $email = trim($_POST['email'] ?? '');
+    $senha = $_POST['senha'] ?? '';
 
-       if (!$user || !isset($user['senha']) || !password_verify($senha, $user['senha'])) {
-            $this->render('users/login', [
-                'title' => 'Entrar',
-                'errors' => ['login' => 'E-mail ou senha incorretos.'],
-                'old' => ['email' => $email],
-                'csrf' => $this->csrfToken(),
-            ]);
-            return;
+    $errors = [];
+
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $errors['email'] = 'Digite um e-mail válido.';
+    }
+
+    if ($senha === '') {
+        $errors['senha'] = 'Digite sua senha.';
+    }
+
+    if (!empty($errors)) {
+        http_response_code(422);
+
+        $this->render('users/login', [
+            'title' => 'Login',
+            'errors' => $errors,
+            'old' => ['email' => $email],
+            'csrf' => $this->csrfToken(),
+        ]);
+
+        return;
+    }
+
+    $usuario = User::logar($email, $senha);
+
+    if ($usuario) {
+
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
         }
-
-        session_status() === PHP_SESSION_NONE && session_start();
 
         session_regenerate_id(true);
 
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['role'] = $user['role'];
+        $_SESSION['user_id'] = $usuario['id'];
+        $_SESSION['user_name'] = $usuario['name'];
 
         header('Location: ' . url('user/index'));
         exit;
     }
 
+    http_response_code(422);
+
     $this->render('users/login', [
-        'title' => 'Entrar',
-        'errors' => [],
-        'old' => [],
+        'title' => 'Login',
+        'errors' => [
+            'email' => 'E-mail ou senha incorretos.'
+        ],
+        'old' => ['email' => $email],
         'csrf' => $this->csrfToken(),
     ]);
 }
-
-public function logar(): void  
-{  
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {  
-        http_response_code(405);  
-        exit('Método não permitido');  
-    }  
-
-    $this->checkCsrf();  
-
-    $input = [  
-        
-        'email' => trim($_POST['email'] ?? ''),  
-        'senha' => trim($_POST['senha'] ?? ''),  
-    ];  
-
-    $errors = (new UserValidator())->validate($input);  
-$usuario = User::logar(
-    $input['email'],
-    $input['senha'],
-);
-
-
-    if ($usuario) { 
-        
-        header('Location: ' . url('user/index'));  
-    }else{
-        http_response_code(422);  
-
-        $this->render('users/login', [  
-            'title' => 'Login',  
-            'errors' => $errors,  
-            'old' => $input,  
-            'csrf' => $this->csrfToken(),  
-        ]);  
-
-        return;  
-    }  
-
-
-    exit;  
-}  
 public function create(): void  
 {  
     $this->render('users/form', [  
