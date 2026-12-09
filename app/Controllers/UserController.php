@@ -45,7 +45,6 @@ public function quizEscolha(): void
  public function quiz(): void
 {
 
-{
     $categorias = [
         'norte' => 'Região Norte',
         'nordeste' => 'Região Nordeste',
@@ -95,7 +94,7 @@ $nivel = $_POST['nivel'] ?? $_GET['nivel'] ?? '';
         'nivelNome' => $niveis[$nivel],
         'csrf' => $this->csrfToken(),
     ]);
-}
+
 
 }
 public function resultado(): void
@@ -107,29 +106,113 @@ public function resultado(): void
 
     $this->checkCsrf();
 
-  $categoria = $_POST['categoria'] ?? '';
-$nivel = $_POST['nivel'] ?? '';
-
-$perguntas = array_filter(
-    $this->perguntas(),
-    function ($pergunta) use ($categoria, $nivel) {
-        return ($pergunta['categoria'] ?? '') === $categoria
-            && ($pergunta['nivel'] ?? '') === $nivel;
+    if (!isset($_SESSION['user_id'])) {
+        header('Location: ' . url('user/login'));
+        exit;
     }
-);
 
-$perguntas = array_values($perguntas);
+    $categoria = $_POST['categoria'] ?? '';
+    $nivel = $_POST['nivel'] ?? '';
     $respostas = $_POST['respostas'] ?? [];
 
-    $acertos = 0;
-
-    foreach ($perguntas as $id => $pergunta) {
-        if (
-            isset($respostas[$id]) &&
-            $respostas[$id] === $pergunta['correta']
-        ) {
-            $acertos++;
+    $perguntas = array_filter(
+        $this->perguntas(),
+        function ($pergunta) use ($categoria, $nivel) {
+            return ($pergunta['categoria'] ?? '') === $categoria
+                && ($pergunta['nivel'] ?? '') === $nivel;
         }
+    );
+
+    $perguntas = array_values($perguntas);
+
+    $acertos = 0;
+    $pdo = \App\Models\Database::connect();
+
+    $categorias = [
+        'nordeste' => 'Nordeste',
+        'norte' => 'Norte',
+        'centro-oeste' => 'Centro-Oeste',
+        'sudeste' => 'Sudeste',
+        'sul' => 'Sul',
+        'indigenas' => 'Indígenas',
+    ];
+
+    if (!isset($categorias[$categoria])) {
+        exit('Categoria inválida.');
+    }
+
+    try {
+        $pdo->beginTransaction();
+
+        $buscarResposta = $pdo->prepare(
+            'SELECT p.id_pergunta, a.id_alternativa
+             FROM pergunta p
+             INNER JOIN categoria c
+                ON c.id_categoria = p.id_categoria
+             INNER JOIN alternativa a
+                ON a.id_pergunta = p.id_pergunta
+             WHERE p.enunciado = ?
+               AND p.dificuldade = ?
+               AND c.nome = ?
+               AND a.letra = ?
+             LIMIT 1'
+        );
+
+        $salvarResposta = $pdo->prepare(
+            'INSERT INTO resposta
+             (id_user, id_pergunta, data_resposta, id_alternativa)
+             VALUES (?, ?, ?, ?)'
+        );
+
+        foreach ($perguntas as $id => $pergunta) {
+            if (
+                isset($respostas[$id]) &&
+                $respostas[$id] === $pergunta['correta']
+            ) {
+                $acertos++;
+            }
+
+            if (!isset($respostas[$id])) {
+                continue;
+            }
+
+            $letra = $respostas[$id];
+
+            if (!isset($pergunta['opcoes'][$letra])) {
+                continue;
+            }
+
+            $buscarResposta->execute([
+                $pergunta['pergunta'],
+                $nivel,
+                $categorias[$categoria],
+                $letra
+            ]);
+
+            $registro = $buscarResposta->fetch(\PDO::FETCH_ASSOC);
+
+            if (!$registro) {
+                throw new \RuntimeException(
+                    'Não foi possível localizar uma alternativa no banco.'
+                );
+            }
+
+            $salvarResposta->execute([
+                (int) $_SESSION['user_id'],
+                (int) $registro['id_pergunta'],
+                date('Y-m-d'),
+                (int) $registro['id_alternativa']
+            ]);
+        }
+
+        $pdo->commit();
+
+    } catch (\Throwable $erro) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        exit('Erro ao salvar respostas: ' . $erro->getMessage());
     }
 
     $total = count($perguntas);
@@ -144,6 +227,8 @@ $perguntas = array_values($perguntas);
         'total' => $total,
     ]);
 }
+
+
 
 private function perguntas(): array
 {
@@ -1328,15 +1413,22 @@ private function perguntas(): array
         ],
     ];
 }
-public function index(): void
 
+
+public function index(): void
 {
-$this->render('users/index', [
-    'title' => 'Usuários',
-    'users' => User::all(),
-    'csrf' => $this->csrfToken(),
-]);
+    if (!isset($_SESSION['user_id'])) {
+        header('Location: ' . url('user/login'));
+        exit;
+    }
+
+    $this->render('users/index', [
+        'title' => 'Usuários',
+        'users' => User::all(),
+        'csrf' => $this->csrfToken(),
+    ]);
 }
+
 
 public function show(string $id = ''): void  
 {  
@@ -1354,6 +1446,24 @@ public function show(string $id = ''): void
 }  
 
 
+public function login(): void
+{
+    $this->render('users/login', [
+        'title' => 'Login',
+        'errors' => [],
+        'old' => [],
+        'csrf' => $this->csrfToken(),
+    ]);
+}
+public function create(): void
+{
+    $this->render('users/form', [
+        'title' => 'Cadastrar usuário',
+        'errors' => [],
+        'old' => [],
+        'csrf' => $this->csrfToken(),
+    ]);
+}
 public function logar(): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -1391,20 +1501,21 @@ public function logar(): void
 
     $usuario = User::logar($email, $senha);
 
-    if ($usuario) {
+if ($usuario !== null) {
+    session_regenerate_id(true);
 
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_start();
-        }
+    $_SESSION['user_id'] = $usuario['id'];
+    $_SESSION['user_email'] = $email;
+    $_SESSION['user_role'] = $usuario['role'];
 
-        session_regenerate_id(true);
-
-        $_SESSION['user_id'] = $usuario['id'];
-        $_SESSION['user_name'] = $usuario['name'];
-
-        header('Location: ' . url('user/index'));
+    if ($usuario['role'] === 'admin') {
+        header('Location: ' . url('admin/dashboard'));
         exit;
     }
+
+    header('Location: ' . url('user/home'));
+    exit;
+}
 
     http_response_code(422);
 
@@ -1417,15 +1528,6 @@ public function logar(): void
         'csrf' => $this->csrfToken(),
     ]);
 }
-public function create(): void  
-{  
-    $this->render('users/form', [  
-        'title' => 'Novo usuário',  
-        'errors' => [],  
-        'old' => [],  
-        'csrf' => $this->csrfToken(),  
-    ]);  
-}  
 
 public function store(): void  
 {  
@@ -1474,7 +1576,7 @@ $senhaHash = password_hash($senha, PASSWORD_DEFAULT);
         return;  
     }  
 
-    User::create(  
+   $id = User::create(  
         $input['name'],  
         $input['last_name'],  
         $input['email'],  
@@ -1482,6 +1584,10 @@ $senhaHash = password_hash($senha, PASSWORD_DEFAULT);
         $input['birth_date'] ,
         $senhaHash
     );  
+
+    session_regenerate_id(true);
+
+$_SESSION['user_id'] = $id;
 
     header('Location: ' . url('user/index'));  
 
@@ -1526,8 +1632,8 @@ public function update(): void
         trim($_POST['birth_date'] ?? '')
     );
 
-    header('Location: ' . url('user/index'));
-    exit;
+header('Location: ' . url('user/login'));
+exit;
 }
 
 public function delete(): void
@@ -1563,7 +1669,7 @@ private function checkCsrf(): void
         exit('Token inválido');  
     }  
 }  
-private function render(string $view, array $data = []): void
+protected function render(string $view, array $data = []): void
 {
     $base = __DIR__ . '/../Views/';
 
@@ -1598,5 +1704,115 @@ private function render(string $view, array $data = []): void
 } protected function mensagem(string $texto): string
 {
     return "Quiz Diversidade: " . $texto;
+}
+public function migrarPerguntas(): void
+{
+    // Somente administrador pode executar
+    if (
+        !isset($_SESSION['user_id']) ||
+        ($_SESSION['user_role'] ?? '') !== 'admin'
+    ) {
+        http_response_code(403);
+        exit('Acesso negado.');
+    }
+
+    $pdo = \App\Models\Database::connect();
+
+    // Impede cadastrar tudo novamente
+    $totalPerguntas = (int) $pdo
+        ->query('SELECT COUNT(*) FROM pergunta')
+        ->fetchColumn();
+
+    $totalAlternativas = (int) $pdo
+        ->query('SELECT COUNT(*) FROM alternativa')
+        ->fetchColumn();
+
+    if ($totalPerguntas > 0 || $totalAlternativas > 0) {
+        exit('O cadastro foi interrompido: já existem registros no banco.');
+    }
+
+    $nomesCategorias = [
+        'nordeste' => 'Nordeste',
+        'norte' => 'Norte',
+        'centro-oeste' => 'Centro-Oeste',
+        'sudeste' => 'Sudeste',
+        'sul' => 'Sul',
+        'indigenas' => 'Indígenas',
+    ];
+
+    try {
+        $pdo->beginTransaction();
+
+        $buscarCategoria = $pdo->prepare(
+            'SELECT id_categoria FROM categoria WHERE nome = ? LIMIT 1'
+        );
+
+        $inserirPergunta = $pdo->prepare(
+            'INSERT INTO pergunta
+            (enunciado, dificuldade, resposta_correta, id_categoria)
+            VALUES (?, ?, ?, ?)'
+        );
+
+        $inserirAlternativa = $pdo->prepare(
+            'INSERT INTO alternativa
+            (texto, letra, correta, id_pergunta)
+            VALUES (?, ?, ?, ?)'
+        );
+
+        $quantidadePerguntas = 0;
+        $quantidadeAlternativas = 0;
+
+        foreach ($this->perguntas() as $item) {
+            $nomeCategoria = $nomesCategorias[$item['categoria']] ?? null;
+
+            if ($nomeCategoria === null) {
+                throw new \RuntimeException('Categoria não encontrada.');
+            }
+
+            $buscarCategoria->execute([$nomeCategoria]);
+            $idCategoria = $buscarCategoria->fetchColumn();
+
+            if (!$idCategoria) {
+                throw new \RuntimeException(
+                    'A categoria ' . $nomeCategoria . ' não existe no banco.'
+                );
+            }
+
+            $inserirPergunta->execute([
+                $item['pergunta'],
+                $item['nivel'],
+                $item['correta'],
+                (int) $idCategoria
+            ]);
+
+            $idPergunta = (int) $pdo->lastInsertId();
+
+            $quantidadePerguntas++;
+
+            foreach ($item['opcoes'] as $letra => $texto) {
+                $inserirAlternativa->execute([
+                    $texto,
+                    $letra,
+                    $letra === $item['correta'] ? 1 : 0,
+                    $idPergunta
+                ]);
+
+                $quantidadeAlternativas++;
+            }
+        }
+
+        $pdo->commit();
+
+        echo 'Cadastro realizado com sucesso!<br>';
+        echo 'Perguntas cadastradas: ' . $quantidadePerguntas . '<br>';
+        echo 'Alternativas cadastradas: ' . $quantidadeAlternativas;
+
+    } catch (\Throwable $erro) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        exit('Erro na migração: ' . $erro->getMessage());
+    }
 }
   }

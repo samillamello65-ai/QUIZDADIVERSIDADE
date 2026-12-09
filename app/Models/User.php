@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use PDO;
@@ -9,28 +10,25 @@ class User
     {
         return Database::connect()
             ->query('SELECT id, name, last_name, email, cpf, birth_date FROM users ORDER BY name')
-            ->fetchAll();
+            ->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public static function find(int $id): ?array
     {
         $stmt = Database::connect()->prepare(
-            'SELECT id, name, last_name, email, cpf, birth_date FROM users WHERE id = ?'
+            'SELECT id, name, last_name, email, cpf, birth_date
+             FROM users WHERE id = ?'
         );
 
         $stmt->execute([$id]);
 
-        return $stmt->fetch() ?: null;
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
-  
-public static function logar($email, $senha): array|false
+public static function logar(string $email, string $senha): ?array
 {
     $stmt = Database::connect()->prepare(
-        'SELECT id, name, senha
-         FROM users
-         WHERE email = ?
-         LIMIT 1'
+        'SELECT id, senha, role FROM users WHERE email = ? LIMIT 1'
     );
 
     $stmt->execute([$email]);
@@ -38,19 +36,27 @@ public static function logar($email, $senha): array|false
     $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$usuario) {
-        return false;
+        return null;
+    }
+
+    if (empty($usuario['senha'])) {
+        return null;
     }
 
     if (!password_verify($senha, $usuario['senha'])) {
-        return false;
+        return null;
     }
 
-    return $usuario;
+    return [
+        'id' => (int) $usuario['id'],
+        'role' => $usuario['role']
+    ];
 }
+    // Verificar se o e-mail já existe
     public static function emailExists(string $email): bool
     {
         $stmt = Database::connect()->prepare(
-            'SELECT 1 FROM users WHERE email = ?'
+            'SELECT 1 FROM users WHERE email = ? LIMIT 1'
         );
 
         $stmt->execute([$email]);
@@ -58,10 +64,11 @@ public static function logar($email, $senha): array|false
         return (bool) $stmt->fetchColumn();
     }
 
+    // Verificar se o CPF já existe
     public static function cpfExists(string $cpf): bool
     {
         $stmt = Database::connect()->prepare(
-            'SELECT 1 FROM users WHERE cpf = ?'
+            'SELECT 1 FROM users WHERE cpf = ? LIMIT 1'
         );
 
         $stmt->execute([$cpf]);
@@ -69,6 +76,7 @@ public static function logar($email, $senha): array|false
         return (bool) $stmt->fetchColumn();
     }
 
+    // Cadastrar usuário
     public static function create(
         string $name,
         string $last_name,
@@ -78,6 +86,13 @@ public static function logar($email, $senha): array|false
         string $senha
     ): int {
         $db = Database::connect();
+
+        // Evitar criptografar novamente uma senha já criptografada
+        $info = password_get_info($senha);
+
+        $senhaHash = $info['algo'] !== null
+            ? $senha
+            : password_hash($senha, PASSWORD_DEFAULT);
 
         $stmt = $db->prepare(
             'INSERT INTO users
@@ -91,12 +106,13 @@ public static function logar($email, $senha): array|false
             $email,
             $cpf,
             $birth_date,
-            $senha
+            $senhaHash
         ]);
 
         return (int) $db->lastInsertId();
     }
 
+    // Atualizar usuário
     public static function update(
         int $id,
         string $name,
@@ -121,6 +137,7 @@ public static function logar($email, $senha): array|false
         ]);
     }
 
+    // Excluir usuário
     public static function delete(int $id): bool
     {
         $stmt = Database::connect()->prepare(
@@ -130,6 +147,7 @@ public static function logar($email, $senha): array|false
         return $stmt->execute([$id]);
     }
 
+    // Buscar usuário pelo e-mail
     public static function findByEmail(string $email): ?array
     {
         $stmt = Database::connect()->prepare(

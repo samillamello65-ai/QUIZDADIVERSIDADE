@@ -28,3 +28,8 @@
     <button type="submit">Entrar</button>
 
 </form>
+
+<p>
+    Não tem uma conta?
+    <a href="<?= url('user/create') ?>">Cadastre-se</a>
+</p>

@@ -32,7 +32,7 @@
 
             <div class="team-details">
                 <span class="team-role">DESENVOLVEDORA</span>
-                <h3>Samilla <span>Melo.</span></h3>
+                <h3>Sah <span>Melo.</span></h3>
                 <p>
                     Participa da construção do projeto,
                     contribuindo para o desenvolvimento
